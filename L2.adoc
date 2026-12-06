@@ -1,0 +1,351 @@
+= Отчёт по лабораторной работе 2: Среда разработки программ для микроконтроллера
+:author: Глазырин А.Ю.
+== Введение
+
+== Постановка задачи
+
+Цель работы — освоить способы управления периферией микроконтроллера: от простых процедурных реализаций до объектно-ориентированной архитектуры с UML-описанием, интерфейсами и шаблонами C++.
+
+== Первый этап: процедурная реализация
+
+Сначала был написан вариант «ёлочка», при котором светодиоды включаются поочерёдно. Затем он был заменён режимом «шахматка»: сначала активируются чётные светодиоды, потом нечётные.
+
+=== Реализация «ёлочки»
+
+[source,cpp]
+----
+#include "rccregisters.hpp"   // for RCC
+#include "gpioaregisters.hpp" // for GPIOA
+#include "gpiocregisters.hpp" // for GPIOC
+
+std::uint32_t SystemCoreClock = 16'000'000U;
+
+extern "C" int __low_level_init(void)
+{
+  RCC::CR::HSION::On::Set();
+  while (RCC::CR::HSIRDY::NotReady::IsSet()) { }
+  // Switch system clock on internal oscillator
+  RCC::CFGR::SW::Hsi::Set();
+  while (!RCC::CFGR::SWS::Hsi::IsSet()) { }
+
+  RCC::APB2ENR::SYSCFGEN::Enable::Set();
+  return 1;
+}
+
+void delay(int cycles)
+{
+  for(int i = 0; i < cycles; ++i)
+  {
+    asm volatile("");
+  }
+}
+
+int main()
+{
+  RCC::AHB1ENR::GPIOAEN::Enable::Set();
+  RCC::AHB1ENR::GPIOCEN::Enable::Set();
+  
+  GPIOA::MODER::MODER5::Output::Set();
+  GPIOC::MODER::MODER5::Output::Set();
+  GPIOC::MODER::MODER8::Output::Set();
+  GPIOC::MODER::MODER9::Output::Set();
+
+  for(;;)
+  {
+     GPIOA::ODR::ODR5::High::Set();
+     delay(1000000);
+     GPIOC::ODR::ODR5::High::Set();
+     delay(1000000);
+     GPIOC::ODR::ODR9::High::Set();
+     delay(1000000);
+     GPIOC::ODR::ODR8::High::Set();
+     delay(1000000);
+     GPIOA::ODR::ODR5::Low::Set();
+     delay(1000000);
+     GPIOC::ODR::ODR5::Low::Set();
+     delay(1000000);
+     GPIOC::ODR::ODR9::Low::Set();
+     delay(1000000);
+     GPIOC::ODR::ODR8::Low::Set();
+     delay(1000000);
+  }
+}
+----
+
+=== Реализация «шахматки»
+
+[source,cpp]
+----
+int main()
+{
+  RCC::AHB1ENR::GPIOAEN::Enable::Set();
+  RCC::AHB1ENR::GPIOCEN::Enable::Set();
+  
+  GPIOA::MODER::MODER5::Output::Set();
+  GPIOC::MODER::MODER5::Output::Set();
+  GPIOC::MODER::MODER8::Output::Set();
+  GPIOC::MODER::MODER9::Output::Set();
+
+  for(;;)
+  {
+     GPIOC::ODR::ODR9::Low::Set();
+     GPIOC::ODR::ODR5::Low::Set();
+     delay(1000000);
+     GPIOA::ODR::ODR5::High::Set();
+     GPIOC::ODR::ODR8::High::Set();
+     delay(1000000);
+     
+     GPIOA::ODR::ODR5::Low::Set();
+     GPIOC::ODR::ODR8::Low::Set();
+     delay(1000000);     
+     GPIOC::ODR::ODR5::High::Set();
+     GPIOC::ODR::ODR9::High::Set();
+     delay(1000000);
+  }
+}
+----
+
+=== Чередование двух режимов
+
+Далее требовалось объединить оба режима так, чтобы они периодически сменяли друг друга через 5 секунд.
+
+[source,cpp]
+----
+int main(void)
+{
+  RCC::AHB1ENR::GPIOAEN::Enable::Set();
+  RCC::AHB1ENR::GPIOCEN::Enable::Set();
+  
+  GPIOA::MODER::MODER5::Output::Set();
+  GPIOC::MODER::MODER5::Output::Set();
+  GPIOC::MODER::MODER8::Output::Set();
+  GPIOC::MODER::MODER9::Output::Set();
+
+  while (1)
+  {
+    for (int count = 0; count < 3; ++count)
+    {
+      GPIOA::ODR::ODR5::High::Set();
+      delay(1000000);
+      GPIOC::ODR::ODR5::High::Set();
+      delay(1000000);
+      GPIOC::ODR::ODR9::High::Set();
+      delay(1000000);
+      GPIOC::ODR::ODR8::High::Set();
+      delay(1000000);
+      GPIOA::ODR::ODR5::Low::Set();
+      delay(1000000);
+      GPIOC::ODR::ODR5::Low::Set();
+      delay(1000000);
+      GPIOC::ODR::ODR9::Low::Set();
+      delay(1000000);
+      GPIOC::ODR::ODR8::Low::Set();
+      delay(1000000);
+    }
+
+    for (int count = 0; count < 7; ++count)
+    {
+      GPIOA::ODR::ODR5::High::Set();
+      GPIOC::ODR::ODR8::High::Set();
+      delay(1000000);
+
+      GPIOA::ODR::ODR5::Low::Set();
+      GPIOC::ODR::ODR8::Low::Set();
+      delay(1000000);
+
+      GPIOC::ODR::ODR5::High::Set();
+      GPIOC::ODR::ODR9::High::Set();
+      delay(1000000);
+
+      GPIOC::ODR::ODR5::Low::Set();
+      GPIOC::ODR::ODR9::Low::Set();
+      delay(1000000);
+    }
+  }
+}
+----
+
+== Второй этап: объектно-ориентированная переработка
+
+Процедурный вариант имел существенный недостаток: логика main была жёстко связана с конкретными портами и номерами выводов. При изменении количества светодиодов или назначения пинов приходилось переписывать основной код. Чтобы устранить эту зависимость, была построена UML-диаграмма классов и начат рефакторинг.
+
+В рабочем пространстве IAR были созданы две папки:
+
+Contracts — для абстракций и интерфейсов;
+
+Implementation — для конкретных классов.
+
+=== UML-диаграмма классов
+
+Ниже приведена диаграмма классов, описывающая взаимодействие пинов и светодиодов. Диаграмма сгенерирована с помощью PlantUML.
+
+[plantuml, uml-led-architecture, svg]
+
+[plantuml, uml-led-architecture, svg]
+----
+@startuml
+skinparam classAttributeIconSize 0
+
+interface IPin {
+    + Set()
+    + Reset()
+    + Toggle()
+}
+
+class Pin<T, num> {
+    + Set()
+    + Reset()
+    + Toggle()
+}
+
+interface ILed {
+    + Light()
+    + PutOut()
+    + Toggle()
+}
+
+class Led {
+    - pin : IPin&
+    + Led(IPin& pin)
+    + Light()
+    + PutOut()
+    + Toggle()
+}
+
+Pin ..|> IPin : реализует
+Led ..|> ILed : реализует
+Led o--> IPin : использует
+@enduml
+----
+
+=== Интерфейс IPin (Contracts/IPin.h)
+
+IPin предоставляет абстрактный интерфейс для работы с физическим выводом микроконтроллера.
+
+[source,cpp]
+----
+#ifndef UNTITLED2_CONTRACTS_IPIN_H
+#define UNTITLED2_CONTRACTS_IPIN_H
+
+class IPin
+{
+  public:
+    virtual ~IPin() = default;
+    
+    virtual void Set() = 0;
+    virtual void Reset() = 0;
+    virtual void Toggle() = 0;
+};
+
+#endif
+----
+
+=== Шаблонный класс Pin (Implementation/Pin.h)
+
+Класс Pin реализует IPin на основе шаблонов C++. Благодаря этому конкретный регистр порта (TPort) и номер вывода (pinNum) передаются как параметры шаблона, а дублирование кода отсутствует.
+
+[source,cpp]
+----
+#ifndef UNTITLED2_IMPLEMENTATION_PIN_H
+#define UNTITLED2_IMPLEMENTATION_PIN_H
+
+#include "IPin.h"
+
+template <typename TPort, int pinNum>
+class Pin final : public IPin
+{
+  public:
+    void Set() override
+    {
+      TPort::Set(uint32_t(1U) << pinNum);
+    }
+    
+    void Reset() override
+    {
+      TPort::Reset(uint32_t(1U) << pinNum);
+    }
+    
+    void Toggle() override
+    {
+      TPort::Toggle(uint32_t(1U) << pinNum);
+    }
+};
+
+#endif
+----
+
+Маска вывода должна быть 32-битной. Если при pinNum = 8 или 9 использовать uint8_t(1U) << pinNum, результат обрежется до нуля, и выводы PC8/PC9 не будут переключаться. Поэтому в реализации применяется uint32_t.
+
+== Третий этап: управление светодиодами через Led и ILed
+
+На основе UML-диаграммы были разработаны интерфейсы и классы для светодиодов. Класс светодиода содержит ссылку на интерфейс пина (IPin&), поэтому физический вывод можно заменить без изменения логики самого светодиода.
+
+=== Интерфейс ILed (Contracts/ILed.h)
+
+[source,cpp]
+----
+#ifndef UNTITLED2_CONTRACTS_ILED_H
+#define UNTITLED2_CONTRACTS_ILED_H
+
+class ILed
+{
+public:
+    virtual void Light() = 0;
+    virtual void PutOut() = 0;
+    virtual void Toggle() = 0;
+
+    virtual ~ILed() = default; 
+};
+
+#endif //UNTITLED2_CONTRACTS_ILED_H
+----
+
+=== Класс Led (Implementation/Led.h)
+
+[source,cpp]
+----
+#ifndef UNTITLED2_IMPLEMENTATION_LED_H
+#define UNTITLED2_IMPLEMENTATION_LED_H
+
+#include "ILed.h"
+#include "IPin.h"
+
+class Led final : public ILed
+{
+public:
+    explicit Led(IPin& pin)
+        : pin(pin)
+    {
+    }
+
+    void Light() override
+    {
+        pin.Set();
+    }
+
+    void PutOut() override
+    {
+        pin.Reset();
+    }
+
+    void Toggle() override
+    {
+        pin.Toggle();
+    }
+
+private:
+    IPin& pin;
+};
+
+#endif //UNTITLED2_IMPLEMENTATION_LED_H
+----
+
+== Выводы
+
+В результате работы были выполнены следующие задачи:
+
+. Реализованы процедурные алгоритмы управления светодиодами — «ёлочка» и «шахматка» — с прямым обращением к регистрам микроконтроллера.
+. Оба режима объединены в циклическую последовательность с задержками.
+. Выполнен переход от процедурного стиля к объектно-ориентированному.
+. Спроектирована архитектура по UML-диаграмме; применены принципы SOLID, в частности Dependency Inversion — код зависит от абстракций IPin и ILed, а не от конкретных реализаций.
+. В классе Pin использованы шаблоны C++, что позволило избежать дублирования при работе с различными портами ввода-вывода.
